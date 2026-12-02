@@ -1,25 +1,31 @@
 
 /* =========================================================
-   DASHBOARD.JS – FINAL INTEGRATED VERSION
+   DASHBOARD.JS – GOOGLE APPS SCRIPT JSONP INTEGRATED VERSION
    ========================================================= */
 
-/* -------------------------
-   Configuration / Helpers
-------------------------- */
 
-const SHEET_ID = "11CZN7Php6iijCTR0OiMtHqbmhjxHexHBZHb58gUN634";
+/* =========================================================
+   1. CONFIGURATION / HELPERS
+   ========================================================= */
 
-const OPENSHEET_BASE = `https://opensheet.elk.sh/${SHEET_ID}`;
+const SHEET_ID =
+  "123xXbS_jp5O-X2M1Wiuq7kDfGiv-JfedUbE8x9kWDiI";
 
-const OPENSHEET = {
-  SHOPS_BALANCE: `${OPENSHEET_BASE}/SHOPS%20BALANCE`,
-  DEPOSIT: `${OPENSHEET_BASE}/TOTAL%20DEPOSIT`,
-  WITHDRAWAL: `${OPENSHEET_BASE}/TOTAL%20WITHDRAWAL`,
-  STLM: `${OPENSHEET_BASE}/STLM%2FTOPUP`,
-  COMM: `${OPENSHEET_BASE}/COMM`,
+const GOOGLE_APPS_SCRIPT_URL =
+  "https://script.google.com/macros/s/AKfycbzF_WTsbGBqSbPfKaWYUFvLVKzYf_W8AZ0omGnb63daA1KjFrz4AZO5M_QsiMSPWV9E/exec";
 
-  WALLET_DP: `https://opensheet.elk.sh/1lYGfU_-ZEj1Bwp6Ocrn3Vkd2mYmxdi8WLOB8AhWsRHE/DP`,
-  WALLET_WD: `https://opensheet.elk.sh/1lYGfU_-ZEj1Bwp6Ocrn3Vkd2mYmxdi8WLOB8AhWsRHE/WD`
+const GOOGLE_SHEETS = {
+  SHOPS_BALANCE: 0,
+  DEPOSIT: 1112310748,
+  WITHDRAWAL: 6844274,
+  STLM: 1081354915,
+  BRING_FORWARD_BALANCE: 1500960982,
+  COMM: 356365566
+};
+
+const WALLET_SHEETS = {
+  DP: "https://opensheet.elk.sh/1lYGfU_-ZEj1Bwp6Ocrn3Vkd2mYmxdi8WLOB8AhWsRHE/DP",
+  WD: "https://opensheet.elk.sh/1lYGfU_-ZEj1Bwp6Ocrn3Vkd2mYmxdi8WLOB8AhWsRHE/WD"
 };
 
 const HEADERS = [
@@ -74,6 +80,261 @@ const normalize = row => {
   return out;
 };
 
+
+/* =========================================================
+   2. CSV PARSER
+   ========================================================= */
+
+function parseCSV(text) {
+
+  const rows = [];
+
+  let row = [];
+  let value = "";
+  let insideQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+
+    const char = text[i];
+    const next = text[i + 1];
+
+    if (char === '"') {
+
+      if (insideQuotes && next === '"') {
+
+        value += '"';
+        i++;
+
+      } else {
+
+        insideQuotes = !insideQuotes;
+
+      }
+
+    } else if (char === "," && !insideQuotes) {
+
+      row.push(value);
+      value = "";
+
+    } else if (
+      (char === "\n" || char === "\r") &&
+      !insideQuotes
+    ) {
+
+      if (char === "\r" && next === "\n") {
+        i++;
+      }
+
+      row.push(value);
+
+      if (row.some(cell => cell.trim() !== "")) {
+        rows.push(row);
+      }
+
+      row = [];
+      value = "";
+
+    } else {
+
+      value += char;
+
+    }
+
+  }
+
+  row.push(value);
+
+  if (row.some(cell => cell.trim() !== "")) {
+    rows.push(row);
+  }
+
+  if (!rows.length) {
+    return [];
+  }
+
+  const headers = rows[0].map(header =>
+    String(header || "")
+      .replace(/^\uFEFF/, "")
+      .trim()
+  );
+
+  return rows.slice(1).map(cells => {
+
+    const result = {};
+
+    headers.forEach((header, index) => {
+      result[header] = cells[index] ?? "";
+    });
+
+    return result;
+
+  });
+
+}
+
+
+/* =========================================================
+   3. GOOGLE SHEETS FETCHING - APPS SCRIPT JSONP
+   ========================================================= */
+
+let jsonpCounter = 0;
+
+function fetchGoogleSheet(sheetName) {
+
+  const gid = GOOGLE_SHEETS[sheetName];
+
+  if (gid === undefined) {
+
+    return Promise.reject(
+      new Error(
+        `Google Sheet configuration not found: ${sheetName}`
+      )
+    );
+
+  }
+
+  return new Promise((resolve, reject) => {
+
+    const callbackName =
+      "sctSheetCallback_" + (++jsonpCounter);
+
+    const script = document.createElement("script");
+
+    const url = new URL(GOOGLE_APPS_SCRIPT_URL);
+
+    url.searchParams.set("gid", gid);
+    url.searchParams.set("callback", callbackName);
+
+    let finished = false;
+
+    const cleanup = () => {
+
+      delete window[callbackName];
+
+      script.remove();
+
+    };
+
+    const timeout = setTimeout(() => {
+
+      if (finished) return;
+
+      finished = true;
+
+      cleanup();
+
+      reject(
+        new Error(
+          `Connection timeout while fetching ${sheetName}.`
+        )
+      );
+
+    }, 30000);
+
+    window[callbackName] = data => {
+
+      if (finished) return;
+
+      finished = true;
+
+      clearTimeout(timeout);
+
+      cleanup();
+
+      if (data && data.error) {
+
+        reject(
+          new Error(
+            `${sheetName}: ${data.error}`
+          )
+        );
+
+        return;
+
+      }
+
+      if (!Array.isArray(data)) {
+
+        reject(
+          new Error(
+            `${sheetName}: Invalid data returned from Apps Script.`
+          )
+        );
+
+        return;
+
+      }
+
+      if (!data.length) {
+
+        reject(
+          new Error(
+            `${sheetName}: No records returned.`
+          )
+        );
+
+        return;
+
+      }
+
+      resolve(data.map(normalize));
+
+    };
+
+    script.onerror = () => {
+
+      if (finished) return;
+
+      finished = true;
+
+      clearTimeout(timeout);
+
+      cleanup();
+
+      reject(
+        new Error(
+          `Unable to load ${sheetName} from Google Apps Script.`
+        )
+      );
+
+    };
+
+    script.src = url.toString();
+
+    document.head.appendChild(script);
+
+  });
+
+}
+
+
+/* =========================================================
+   4. WALLET SHEETS FETCHING
+   ========================================================= */
+
+async function fetchWalletSheet(url) {
+
+  const response = await fetch(url);
+
+  if (!response.ok) {
+
+    throw new Error(
+      `Wallet sheet returned HTTP ${response.status}`
+    );
+
+  }
+
+  const data = await response.json();
+
+  return data.map(normalize);
+
+}
+
+
+/* =========================================================
+   5. GLOBAL DATA
+   ========================================================= */
+
 let rawData = [];
 let cachedData = [];
 let filteredData = [];
@@ -85,23 +346,20 @@ let sortColumn = "";
 let sortDirection = 1;
 
 
-/* -------------------------
-   Fetch & Build Summary
-------------------------- */
+/* =========================================================
+   6. FETCH MAIN SHOP BALANCE
+   ========================================================= */
 
 async function fetchShopsBalance() {
 
-  const res = await fetch(OPENSHEET.SHOPS_BALANCE);
+  return await fetchGoogleSheet("SHOPS_BALANCE");
 
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
-  }
-
-  const json = await res.json();
-
-  return json.map(normalize);
 }
 
+
+/* =========================================================
+   7. BUILD SUMMARY
+   ========================================================= */
 
 function buildSummary(data) {
 
@@ -170,7 +428,9 @@ function buildSummary(data) {
 
       (summary[shop]["SETTLEMENT"] || 0) -
 
-      (summary[shop]["SPECIAL PAYMENT"] || 0) +
+      (summary[shop]["SPECIAL PAYMENT"] || 0) -
+
+      (summary[shop]["ADJUSTMENT"] || 0) +
 
       (summary[shop]["ADJUSTMENT"] || 0) -
 
@@ -191,20 +451,25 @@ function buildSummary(data) {
   filteredData = cachedData;
 
   renderTable();
+
 }
 
 
-/* -------------------------
-   Sorting
-------------------------- */
+/* =========================================================
+   8. SORTING
+   ========================================================= */
 
 function sortData(column) {
 
   if (sortColumn === column) {
+
     sortDirection *= -1;
+
   } else {
+
     sortColumn = column;
     sortDirection = 1;
+
   }
 
   filteredData.sort((a, b) => {
@@ -234,12 +499,13 @@ function sortData(column) {
   currentPage = 1;
 
   renderTable();
+
 }
 
 
-/* -------------------------
-   Render Table & Totals
-------------------------- */
+/* =========================================================
+   9. RENDER TABLE & TOTALS
+   ========================================================= */
 
 function renderTable() {
 
@@ -350,8 +616,13 @@ function renderTable() {
   renderTotals();
 
   updateTeamDashboardLink();
+
 }
 
+
+/* =========================================================
+   10. RENDER TOTALS
+   ========================================================= */
 
 function renderTotals() {
 
@@ -393,6 +664,10 @@ function renderTotals() {
 }
 
 
+/* =========================================================
+   11. PAGINATION
+   ========================================================= */
+
 function updatePagination() {
 
   const totalPages =
@@ -409,6 +684,10 @@ function updatePagination() {
 
 }
 
+
+/* =========================================================
+   12. TEAM DASHBOARD LINK
+   ========================================================= */
 
 function updateTeamDashboardLink() {
 
@@ -442,9 +721,9 @@ function updateTeamDashboardLink() {
 }
 
 
-/* -------------------------
-   Filters
-------------------------- */
+/* =========================================================
+   13. FILTERS
+   ========================================================= */
 
 function buildTeamLeaderDropdown(data) {
 
@@ -593,9 +872,9 @@ function filterData() {
 }
 
 
-/* -------------------------
-   CSV Export
-------------------------- */
+/* =========================================================
+   14. CSV EXPORT
+   ========================================================= */
 
 function exportCSV() {
 
@@ -650,7 +929,7 @@ function exportCSV() {
 
 
 /* =========================================================
-   ZIP DOWNLOAD – CORRECTED COMM LOGIC
+   15. ZIP DOWNLOAD
    ========================================================= */
 
 async function downloadAllShops() {
@@ -701,27 +980,25 @@ async function downloadAllShops() {
       walletWD
     ] = await Promise.all([
 
-      fetch(OPENSHEET.DEPOSIT).then(r => r.json()),
+      fetchGoogleSheet("DEPOSIT"),
 
-      fetch(OPENSHEET.WITHDRAWAL).then(r => r.json()),
+      fetchGoogleSheet("WITHDRAWAL"),
 
-      fetch(OPENSHEET.STLM).then(r => r.json()),
+      fetchGoogleSheet("STLM"),
 
-      fetch(OPENSHEET.COMM).then(r => r.json()),
+      fetchGoogleSheet("COMM"),
 
-      fetch(OPENSHEET.SHOPS_BALANCE).then(r => r.json()),
+      fetchGoogleSheet("SHOPS_BALANCE"),
 
-      fetch(OPENSHEET.WALLET_DP).then(r => r.json()),
+      fetchWalletSheet(WALLET_SHEETS.DP),
 
-      fetch(OPENSHEET.WALLET_WD).then(r => r.json())
+      fetchWalletSheet(WALLET_SHEETS.WD)
 
     ]);
 
-    const shopBalanceData =
-      shopBalanceDataRaw.map(normalize);
+    const shopBalanceData = shopBalanceDataRaw;
 
-    const commData =
-      commDataRaw.map(normalize);
+    const commData = commDataRaw;
 
     const normalizeStr = str =>
       (str || "").trim().toUpperCase();
@@ -778,7 +1055,8 @@ async function downloadAllShops() {
 
       const shopRow = shopBalanceData.find(
         r =>
-          normalizeStr(r["SHOP"]) === normalizedShop
+          normalizeStr(r["SHOP"]) === normalizedShop ||
+          normalizeStr(r["SHOP NAME"]) === normalizedShop
       );
 
       const bringForwardBalance = parseNum(
@@ -793,13 +1071,13 @@ async function downloadAllShops() {
 
 
       // ===========================
-      // COMM Configuration
-      // Read direct figures from COMM sheet
+      // COMM - DIRECT FIGURES
       // ===========================
 
       const commRow = commData.find(
         r =>
-          normalizeStr(r["SHOP"]) === normalizedShop
+          normalizeStr(r["SHOP"]) === normalizedShop ||
+          normalizeStr(r["SHOP NAME"]) === normalizedShop
       );
 
       const dpCommFigure = parseNum(
@@ -810,8 +1088,9 @@ async function downloadAllShops() {
         commRow?.["WD COMM"]
       );
 
-      // Match individual Shop Dashboard
-      const addCommFigure = 0;
+      const addCommFigure = parseNum(
+        commRow?.["ADD COMM"]
+      );
 
 
       // ===========================
@@ -822,21 +1101,21 @@ async function downloadAllShops() {
 
         ...depositData
           .filter(r =>
-            normalizeStr(r.SHOP) === normalizedShop
+            normalizeStr(r["SHOP"]) === normalizedShop
           )
-          .map(r => r.DATE),
+          .map(r => r["DATE"]),
 
         ...withdrawalData
           .filter(r =>
-            normalizeStr(r.SHOP) === normalizedShop
+            normalizeStr(r["SHOP"]) === normalizedShop
           )
-          .map(r => r.DATE),
+          .map(r => r["DATE"]),
 
         ...stlmData
           .filter(r =>
-            normalizeStr(r.SHOP) === normalizedShop
+            normalizeStr(r["SHOP"]) === normalizedShop
           )
-          .map(r => r.DATE)
+          .map(r => r["DATE"])
 
       ]);
 
@@ -903,7 +1182,6 @@ async function downloadAllShops() {
 
       // ===========================
       // B/F Balance
-      // No COMM deduction here
       // ===========================
 
       let runningBalance =
@@ -939,49 +1217,45 @@ async function downloadAllShops() {
 
         const deposits = depositData.filter(r =>
 
-          normalizeStr(r.SHOP) === normalizedShop &&
-          r.DATE === date
+          normalizeStr(r["SHOP"]) === normalizedShop &&
+          r["DATE"] === date
 
         );
 
         const withdrawals = withdrawalData.filter(r =>
 
-          normalizeStr(r.SHOP) === normalizedShop &&
-          r.DATE === date
+          normalizeStr(r["SHOP"]) === normalizedShop &&
+          r["DATE"] === date
 
         );
 
         const stlmForDate = stlmData.filter(r =>
 
-          normalizeStr(r.SHOP) === normalizedShop &&
-          r.DATE === date
+          normalizeStr(r["SHOP"]) === normalizedShop &&
+          r["DATE"] === date
 
         );
 
 
-        // Deposit Total
         const depTotal = deposits.reduce(
-          (s, r) => s + parseNum(r.AMOUNT),
+          (s, r) => s + parseNum(r["AMOUNT"]),
           0
         );
 
-
-        // Withdrawal Total
         const wdTotal = withdrawals.reduce(
-          (s, r) => s + parseNum(r.AMOUNT),
+          (s, r) => s + parseNum(r["AMOUNT"]),
           0
         );
 
 
-        // Settlement Modes
         const sumMode = mode =>
 
           stlmForDate
             .filter(
-              r => normalizeStr(r.MODE) === mode
+              r => normalizeStr(r["MODE"]) === mode
             )
             .reduce(
-              (s, r) => s + parseNum(r.AMOUNT),
+              (s, r) => s + parseNum(r["AMOUNT"]),
               0
             );
 
@@ -1006,8 +1280,7 @@ async function downloadAllShops() {
 
 
         // ===========================
-        // COMM - DIRECT FIGURES
-        // Deduct only once on last date
+        // COMM - LAST TRANSACTION DATE
         // ===========================
 
         const isLastDate =
@@ -1097,12 +1370,12 @@ async function downloadAllShops() {
 
       const dpWalletRows = walletDP.filter(
         r =>
-          normalizeStr(r["Shop Name"]) === normalizedShop
+          normalizeStr(r["SHOP NAME"]) === normalizedShop
       );
 
       const wdWalletRows = walletWD.filter(
         r =>
-          normalizeStr(r["Shop Name"]) === normalizedShop
+          normalizeStr(r["SHOP NAME"]) === normalizedShop
       );
 
       [
@@ -1112,17 +1385,17 @@ async function downloadAllShops() {
 
         walletRows.push([
 
-          r.Wallet || "",
+          r["WALLET"] || "",
 
-          r.Reference || "",
+          r["REFERENCE"] || "",
 
-          parseNum(r.Amount),
+          parseNum(r["AMOUNT"]),
 
-          r.Date || "",
+          r["DATE"] || "",
 
-          r.Type || "WITHDRAWAL",
+          r["TYPE"] || "WITHDRAWAL",
 
-          r["Shop Name"] || shopName
+          r["SHOP NAME"] || shopName
 
         ]);
 
@@ -1175,7 +1448,7 @@ async function downloadAllShops() {
         excelBuffer
       );
 
-    } // END SHOP LOOP
+    }
 
 
     // ===========================
@@ -1198,7 +1471,7 @@ async function downloadAllShops() {
     console.error(err);
 
     alert(
-      "⚠️ Failed to generate ZIP: " + err.message
+      "Failed to generate ZIP: " + err.message
     );
 
   }
@@ -1207,7 +1480,7 @@ async function downloadAllShops() {
 
 
 /* =========================================================
-   Init Dashboard
+   16. INIT DASHBOARD
    ========================================================= */
 
 async function initDashboard() {
@@ -1352,5 +1625,6 @@ async function initDashboard() {
   }
 
 }
+
 
 window.initDashboard = initDashboard;
