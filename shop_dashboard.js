@@ -1,41 +1,20 @@
 
-/* =========================================================
-   SHOP DASHBOARD - OPTIMIZED APPS SCRIPT JSONP VERSION
-   COMPLETE UPDATED VERSION
-   ========================================================= */
+// ------------------------------
+// Configuration
+// ------------------------------
+const SHEET_ID = "11CZN7Php6iijCTR0OiMtHqbmhjxHexHBZHb58gUN634";
 
-
-/* =========================================================
-   CONFIGURATION
-   ========================================================= */
-
-const SHEET_ID = "123xXbS_jp5O-X2M1Wiuq7kDfGiv-JfedUbE8x9kWDiI";
-
-const GOOGLE_APPS_SCRIPT_URL =
-  "https://script.google.com/macros/s/AKfycbzF_WTsbGBqSbPfKaWYUFvLVKzYf_W8AZ0omGnb63daA1KjFrz4AZO5M_QsiMSPWV9E/exec";
-
-const GOOGLE_SHEETS = {
-  SHOPS_BALANCE: 0,
-  DEPOSIT: 1112310748,
-  WITHDRAWAL: 6844274,
-  STLM: 1081354915,
-  COMM: 356365566,
-  BRING_FORWARD_BALANCE: 1500960982,
-  SDP: 715614979
+const SHEETS = {
+  DEPOSIT: `https://opensheet.elk.sh/${SHEET_ID}/TOTAL%20DEPOSIT`,
+  WITHDRAWAL: `https://opensheet.elk.sh/${SHEET_ID}/TOTAL%20WITHDRAWAL`,
+  STLM: `https://opensheet.elk.sh/${SHEET_ID}/STLM%2FTOPUP`,
+  COMM: `https://opensheet.elk.sh/${SHEET_ID}/COMM`,
+  SHOP_BALANCE: `https://opensheet.elk.sh/${SHEET_ID}/SHOPS%20BALANCE`,
+  WALLET_DP: `https://opensheet.elk.sh/1lYGfU_-ZEj1Bwp6Ocrn3Vkd2mYmxdi8WLOB8AhWsRHE/DP`,
+  WALLET_WD: `https://opensheet.elk.sh/1lYGfU_-ZEj1Bwp6Ocrn3Vkd2mYmxdi8WLOB8AhWsRHE/WD`
 };
 
-const WALLET_SHEETS = {
-  DP: "https://opensheet.elk.sh/1lYGfU_-ZEj1Bwp6Ocrn3Vkd2mYmxdi8WLOB8AhWsRHE/DP",
-  WD: "https://opensheet.elk.sh/1lYGfU_-ZEj1Bwp6Ocrn3Vkd2mYmxdi8WLOB8AhWsRHE/WD"
-};
-
-
-/* =========================================================
-   PAGE ELEMENTS
-   ========================================================= */
-
-const shopName =
-  new URLSearchParams(window.location.search).get("shopName") || "";
+const shopName = new URLSearchParams(window.location.search).get("shopName") || "";
 
 document.getElementById("shopTitle").textContent =
   shopName || "Shop Dashboard";
@@ -45,16 +24,11 @@ const totalsRow = document.getElementById("totalsRow");
 const loadingSpinner = document.getElementById("loadingSpinner");
 const walletCards = document.getElementById("walletCards");
 
-
-/* =========================================================
-   UTILITIES
-   ========================================================= */
-
+// ------------------------------
+// Utilities
+// ------------------------------
 function parseNumber(v) {
-
-  if (v === null || v === undefined || v === "") {
-    return 0;
-  }
+  if (!v) return 0;
 
   const s = String(v)
     .replace(/,/g, "")
@@ -63,343 +37,102 @@ function parseNumber(v) {
 
   const n = parseFloat(s);
 
-  return Number.isFinite(n) ? n : 0;
-
+  return isFinite(n) ? n : 0;
 }
-
 
 function formatNumber(v) {
-
-  const n = Number(v) || 0;
-
-  return n.toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  });
-
+  return v !== undefined
+    ? v.toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      })
+    : "0.00";
 }
 
-
 function normalizeString(str) {
-
-  return String(str ?? "")
-    .replace(/\u00A0/g, " ")
-    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+  return (str || "")
     .trim()
     .replace(/\s+/g, " ")
     .toUpperCase();
-
 }
 
+async function fetchSheet(url) {
+  const res = await fetch(url);
+
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+
+  return res.json();
+}
 
 function rTrim(v) {
-
-  return String(v ?? "").trim();
-
+  return String(v || "").trim();
 }
 
-
-/* =========================================================
-   SAFE COLUMN LOOKUP
-   ========================================================= */
-
-function getField(row, fieldName) {
-
-  if (!row) return "";
-
-  const target = normalizeString(fieldName);
-
-  const key = Object.keys(row).find(
-    k => normalizeString(k) === target
-  );
-
-  return key !== undefined ? row[key] : "";
-
-}
-
-
-/* =========================================================
-   JSONP FETCH - GOOGLE APPS SCRIPT
-   ========================================================= */
-
-let jsonpCounter = 0;
-
-
-function fetchGoogleSheet(sheetName) {
-
-  const gid = GOOGLE_SHEETS[sheetName];
-
-  if (gid === undefined) {
-
-    return Promise.reject(
-      new Error(`Google Sheet configuration not found: ${sheetName}`)
-    );
-
-  }
-
-  return new Promise((resolve, reject) => {
-
-    const callbackName =
-      "sctShopCallback_" + (++jsonpCounter);
-
-    const script = document.createElement("script");
-    const url = new URL(GOOGLE_APPS_SCRIPT_URL);
-
-    url.searchParams.set("gid", gid);
-    url.searchParams.set("callback", callbackName);
-
-    let finished = false;
-
-    const cleanup = () => {
-
-      delete window[callbackName];
-
-      if (script.parentNode) {
-        script.parentNode.removeChild(script);
-      }
-
-    };
-
-    const timeout = setTimeout(() => {
-
-      if (finished) return;
-
-      finished = true;
-      cleanup();
-
-      reject(
-        new Error(`Connection timeout while fetching ${sheetName}.`)
-      );
-
-    }, 30000);
-
-    window[callbackName] = data => {
-
-      if (finished) return;
-
-      finished = true;
-      clearTimeout(timeout);
-      cleanup();
-
-      if (data && data.error) {
-
-        reject(
-          new Error(`${sheetName}: ${data.error}`)
-        );
-
-        return;
-
-      }
-
-      if (!Array.isArray(data)) {
-
-        reject(
-          new Error(
-            `${sheetName}: Invalid data returned from Apps Script.`
-          )
-        );
-
-        return;
-
-      }
-
-      resolve(data);
-
-    };
-
-    script.onerror = () => {
-
-      if (finished) return;
-
-      finished = true;
-      clearTimeout(timeout);
-      cleanup();
-
-      reject(
-        new Error(
-          `Unable to load ${sheetName} from Google Apps Script.`
-        )
-      );
-
-    };
-
-    script.src = url.toString();
-
-    document.head.appendChild(script);
-
-  });
-
-}
-
-
-/* =========================================================
-   FETCH WALLET SHEETS
-   ========================================================= */
-
-async function fetchWalletSheet(url) {
-
-  const response = await fetch(url, {
-    cache: "no-store"
-  });
-
-  if (!response.ok) {
-
-    throw new Error(
-      `Wallet sheet HTTP ${response.status}`
-    );
-
-  }
-
-  const data = await response.json();
-
-  if (!Array.isArray(data)) {
-
-    throw new Error("Invalid wallet sheet data.");
-
-  }
-
-  return data;
-
-}
-
-
-/* =========================================================
-   DATE SORTING
-   ========================================================= */
-
-function compareDates(a, b) {
-
-  const dateA = new Date(a).getTime();
-  const dateB = new Date(b).getTime();
-
-  if (!Number.isFinite(dateA) || !Number.isFinite(dateB)) {
-
-    return String(a).localeCompare(String(b));
-
-  }
-
-  return dateA - dateB;
-
-}
-
-
-/* =========================================================
-   LOAD DATA
-   ========================================================= */
-
+// ------------------------------
+// Load Data
+// ------------------------------
 async function loadData() {
 
   if (!shopName) {
-
     alert("❌ No shopName found in URL");
-
     return;
-
   }
 
   loadingSpinner.style.display = "block";
 
   try {
 
-    const normalizedShop = normalizeString(shopName);
-
-
-    /* -----------------------------------------------------
-       FETCH MAIN DASHBOARD DATA
-       ----------------------------------------------------- */
-
     const [
       depositData,
       withdrawalData,
       stlmData,
       commData,
-      shopBalanceData
+      shopBalanceData,
+      walletDP,
+      walletWD
     ] = await Promise.all([
-
-      fetchGoogleSheet("DEPOSIT"),
-      fetchGoogleSheet("WITHDRAWAL"),
-      fetchGoogleSheet("STLM"),
-      fetchGoogleSheet("COMM"),
-      fetchGoogleSheet("SHOPS_BALANCE")
-
+      fetchSheet(SHEETS.DEPOSIT),
+      fetchSheet(SHEETS.WITHDRAWAL),
+      fetchSheet(SHEETS.STLM),
+      fetchSheet(SHEETS.COMM),
+      fetchSheet(SHEETS.SHOP_BALANCE),
+      fetchSheet(SHEETS.WALLET_DP),
+      fetchSheet(SHEETS.WALLET_WD)
     ]);
 
+    const normalizedShop = normalizeString(shopName);
 
-    /* -----------------------------------------------------
-       FETCH WALLET DATA SEPARATELY
-       ----------------------------------------------------- */
-
-    let walletDP = [];
-    let walletWD = [];
-
-    try {
-
-      [walletDP, walletWD] = await Promise.all([
-
-        fetchWalletSheet(WALLET_SHEETS.DP),
-        fetchWalletSheet(WALLET_SHEETS.WD)
-
-      ]);
-
-      console.log("DP records:", walletDP.length);
-      console.log("WD records:", walletWD.length);
-
-    } catch (walletError) {
-
-      console.error("Wallet Fetch Error:", walletError);
-
-      console.warn(
-        "Wallet data unavailable. Main dashboard will continue."
-      );
-
-    }
-
-
-    /* -----------------------------------------------------
-       SHOP INFORMATION
-       ----------------------------------------------------- */
-
+    // ------------------------------
+    // Shop Information
+    // ------------------------------
     const shopRow = shopBalanceData.find(
-      r => normalizeString(getField(r, "SHOP")) === normalizedShop
+      r => normalizeString(r["SHOP"]) === normalizedShop
     );
 
-    if (!shopRow) {
-
-      throw new Error(`Shop not found: ${shopName}`);
-
-    }
-
     const bringForwardBalance = parseNumber(
-      getField(shopRow, "BRING FORWARD BALANCE")
+      shopRow ? rTrim(shopRow[" BRING FORWARD BALANCE "]) : 0
     );
 
     const securityDeposit = parseNumber(
-      getField(shopRow, "SECURITY DEPOSIT")
+      shopRow ? rTrim(shopRow["SECURITY DEPOSIT"]) : 0
     );
 
-    const teamLeader =
-      rTrim(getField(shopRow, "TEAM LEADER")) || "-";
-
-
-    /* -----------------------------------------------------
-       ACCESS VALIDATION
-       ----------------------------------------------------- */
+    const teamLeader = shopRow
+      ? rTrim(shopRow["TEAM LEADER"])
+      : "-";
 
     if (typeof window.checkTLAccess !== "function") {
-
       throw new Error("auth.js not loaded");
-
     }
 
     await window.checkTLAccess(teamLeader);
 
-
-    /* -----------------------------------------------------
-       HEADER INFORMATION
-       ----------------------------------------------------- */
-
-    document.getElementById("infoShopName").textContent =
-      shopName;
+    // ------------------------------
+    // Header Information
+    // ------------------------------
+    document.getElementById("infoShopName").textContent = shopName;
 
     document.getElementById("infoBFBalance").textContent =
       formatNumber(bringForwardBalance);
@@ -410,177 +143,45 @@ async function loadData() {
     document.getElementById("infoTeamLeader").textContent =
       teamLeader;
 
-
-    /* -----------------------------------------------------
-       COMM CONFIGURATION
-       ----------------------------------------------------- */
-
+    // ------------------------------
+    // COMM Configuration
+    // ------------------------------
     const commRow = commData.find(
-      r => normalizeString(getField(r, "SHOP")) === normalizedShop
+      r => normalizeString(r["SHOP"]) === normalizedShop
     );
 
-    const dpCommFigure = parseNumber(
-      getField(commRow, "DP COMM")
-    );
+    const dpCommFigure = parseNumber(commRow?.["DP COMM"]);
+    const wdCommFigure = parseNumber(commRow?.["WD COMM"]);
 
-    const wdCommFigure = parseNumber(
-      getField(commRow, "WD COMM")
-    );
+    // ------------------------------
+    // Collect Transaction Dates
+    // ------------------------------
+    const datesSet = new Set([
 
+      ...depositData
+        .filter(r => normalizeString(r.SHOP) === normalizedShop)
+        .map(r => r.DATE),
 
-    /* -----------------------------------------------------
-       FILTER SELECTED SHOP
-       ----------------------------------------------------- */
+      ...withdrawalData
+        .filter(r => normalizeString(r.SHOP) === normalizedShop)
+        .map(r => r.DATE),
 
-    const shopDeposits = depositData.filter(
-      r => normalizeString(getField(r, "SHOP")) === normalizedShop
-    );
+      ...stlmData
+        .filter(r => normalizeString(r.SHOP) === normalizedShop)
+        .map(r => r.DATE)
 
-    const shopWithdrawals = withdrawalData.filter(
-      r => normalizeString(getField(r, "SHOP")) === normalizedShop
-    );
+    ]);
 
-    const shopSettlements = stlmData.filter(
-      r => normalizeString(getField(r, "SHOP")) === normalizedShop
-    );
+    const sortedDates = Array.from(datesSet)
+      .filter(Boolean)
+      .sort((a, b) => new Date(a) - new Date(b));
 
-
-    /* -----------------------------------------------------
-       GROUP TRANSACTIONS BY DATE
-       ----------------------------------------------------- */
-
-    const dailyData = new Map();
-
-    function getDailyRecord(date) {
-
-      if (!date) return null;
-
-      if (!dailyData.has(date)) {
-
-        dailyData.set(date, {
-
-          date,
-          deposit: 0,
-          withdrawal: 0,
-          inAmt: 0,
-          outAmt: 0,
-          settlement: 0,
-          specialPay: 0,
-          adjustment: 0,
-          secDep: 0
-
-        });
-
-      }
-
-      return dailyData.get(date);
-
-    }
-
-
-    // DEPOSIT AGGREGATION
-
-    for (const r of shopDeposits) {
-
-      const daily = getDailyRecord(
-        getField(r, "DATE")
-      );
-
-      if (daily) {
-
-        daily.deposit += parseNumber(
-          getField(r, "AMOUNT")
-        );
-
-      }
-
-    }
-
-
-    // WITHDRAWAL AGGREGATION
-
-    for (const r of shopWithdrawals) {
-
-      const daily = getDailyRecord(
-        getField(r, "DATE")
-      );
-
-      if (daily) {
-
-        daily.withdrawal += parseNumber(
-          getField(r, "AMOUNT")
-        );
-
-      }
-
-    }
-
-
-    // SETTLEMENT AGGREGATION
-
-    for (const r of shopSettlements) {
-
-      const daily = getDailyRecord(
-        getField(r, "DATE")
-      );
-
-      if (!daily) continue;
-
-      const mode = normalizeString(
-        getField(r, "MODE")
-      );
-
-      const amount = parseNumber(
-        getField(r, "AMOUNT")
-      );
-
-      switch (mode) {
-
-        case "IN":
-          daily.inAmt += amount;
-          break;
-
-        case "OUT":
-          daily.outAmt += amount;
-          break;
-
-        case "SETTLEMENT":
-          daily.settlement += amount;
-          break;
-
-        case "SPECIAL PAYMENT":
-          daily.specialPay += amount;
-          break;
-
-        case "ADJUSTMENT":
-          daily.adjustment += amount;
-          break;
-
-        case "SECURITY DEPOSIT":
-          daily.secDep += amount;
-          break;
-
-      }
-
-    }
-
-
-    /* -----------------------------------------------------
-       SORT DATES
-       ----------------------------------------------------- */
-
-    const sortedDates = Array.from(dailyData.keys())
-      .sort(compareDates);
-
-
-    /* -----------------------------------------------------
-       INITIALIZE BALANCE
-       ----------------------------------------------------- */
-
+    // ------------------------------
+    // Initialize Balance
+    // ------------------------------
     let runningBalance = bringForwardBalance;
 
     const totals = {
-
       depTotal: 0,
       wdTotal: 0,
       inAmt: 0,
@@ -592,70 +193,88 @@ async function loadData() {
       dpComm: 0,
       wdComm: 0,
       addComm: 0
-
     };
 
-    const tableRows = [];
+    tbody.innerHTML = "";
 
-
-    /* -----------------------------------------------------
-       BRING FORWARD BALANCE
-       ----------------------------------------------------- */
-
+    // ------------------------------
+    // Bring Forward Balance
+    // ------------------------------
     if (bringForwardBalance) {
 
-      tableRows.push(`
+      const bfbRow = document.createElement("tr");
 
-        <tr>
+      bfbRow.innerHTML =
+        `<td>B/F Balance</td>` +
+        `<td>0.00</td>`.repeat(11) +
+        `<td>${formatNumber(runningBalance)}</td>`;
 
-          <td>B/F Balance</td>
-
-          ${"<td>0.00</td>".repeat(11)}
-
-          <td>${formatNumber(runningBalance)}</td>
-
-        </tr>
-
-      `);
-
+      tbody.appendChild(bfbRow);
     }
 
+    // ------------------------------
+    // Daily Transactions
+    // ------------------------------
+    for (const date of sortedDates) {
 
-    /* -----------------------------------------------------
-       DAILY TRANSACTIONS
-       ----------------------------------------------------- */
+      const deposits = depositData.filter(
+        r =>
+          normalizeString(r.SHOP) === normalizedShop &&
+          r.DATE === date
+      );
 
-    for (let i = 0; i < sortedDates.length; i++) {
+      const withdrawals = withdrawalData.filter(
+        r =>
+          normalizeString(r.SHOP) === normalizedShop &&
+          r.DATE === date
+      );
 
-      const date = sortedDates[i];
+      const stlmForDate = stlmData.filter(
+        r =>
+          normalizeString(r.SHOP) === normalizedShop &&
+          r.DATE === date
+      );
 
-      const daily = dailyData.get(date);
+      // Deposit Total
+      const depTotalRow = deposits.reduce(
+        (s, r) => s + parseNumber(r.AMOUNT),
+        0
+      );
 
-      const depTotalRow = daily.deposit;
-      const wdTotalRow = daily.withdrawal;
+      // Withdrawal Total
+      const wdTotalRow = withdrawals.reduce(
+        (s, r) => s + parseNumber(r.AMOUNT),
+        0
+      );
 
-      const inAmtRow = daily.inAmt;
-      const outAmtRow = daily.outAmt;
-      const settlementRow = daily.settlement;
-      const specialPayRow = daily.specialPay;
-      const adjustmentRow = daily.adjustment;
-      const secDepRow = daily.secDep;
+      // Settlement Modes
+      const sumMode = mode =>
+        stlmForDate
+          .filter(r => normalizeString(r.MODE) === mode)
+          .reduce((s, r) => s + parseNumber(r.AMOUNT), 0);
 
+      const inAmtRow = sumMode("IN");
+      const outAmtRow = sumMode("OUT");
+      const settlementRow = sumMode("SETTLEMENT");
+      const specialPayRow = sumMode("SPECIAL PAYMENT");
+      const adjustmentRow = sumMode("ADJUSTMENT");
+      const secDepRow = sumMode("SECURITY DEPOSIT");
 
-      // COMM - LAST TRANSACTION DATE ONLY
-
-      const isLastDate = i === sortedDates.length - 1;
+      // ------------------------------
+      // COMM - LAST TRANSACTION DATE
+      // ------------------------------
+      const isLastDate =
+        date === sortedDates[sortedDates.length - 1];
 
       const dpCommRow = isLastDate ? dpCommFigure : 0;
       const wdCommRow = isLastDate ? wdCommFigure : 0;
 
       const addCommRow = 0;
 
-
-      // RUNNING BALANCE
-
+      // ------------------------------
+      // Running Balance
+      // ------------------------------
       runningBalance +=
-
         depTotalRow
         - wdTotalRow
         + inAmtRow
@@ -667,9 +286,9 @@ async function loadData() {
         - wdCommRow
         - addCommRow;
 
-
-      // UPDATE TOTALS
-
+      // ------------------------------
+      // Update Totals
+      // ------------------------------
       totals.depTotal += depTotalRow;
       totals.wdTotal += wdTotalRow;
       totals.inAmt += inAmtRow;
@@ -682,693 +301,320 @@ async function loadData() {
       totals.wdComm += wdCommRow;
       totals.addComm += addCommRow;
 
+      // ------------------------------
+      // Display Daily Row
+      // ------------------------------
+      const tr = document.createElement("tr");
 
-      // BUILD TABLE ROW
+      tr.innerHTML = `
+        <td>${date}</td>
+        <td>${formatNumber(depTotalRow)}</td>
+        <td>${formatNumber(wdTotalRow)}</td>
+        <td>${formatNumber(inAmtRow)}</td>
+        <td>${formatNumber(outAmtRow)}</td>
+        <td>${formatNumber(settlementRow)}</td>
+        <td>${formatNumber(specialPayRow)}</td>
+        <td>${formatNumber(adjustmentRow)}</td>
+        <td>${formatNumber(secDepRow)}</td>
+        <td>${formatNumber(dpCommRow)}</td>
+        <td>${formatNumber(wdCommRow)}</td>
+        <td>${formatNumber(addCommRow)}</td>
+        <td>${formatNumber(runningBalance)}</td>
+      `;
 
-      tableRows.push(`
-
-        <tr>
-
-          <td>${date}</td>
-
-          <td>${formatNumber(depTotalRow)}</td>
-
-          <td>${formatNumber(wdTotalRow)}</td>
-
-          <td>${formatNumber(inAmtRow)}</td>
-
-          <td>${formatNumber(outAmtRow)}</td>
-
-          <td>${formatNumber(settlementRow)}</td>
-
-          <td>${formatNumber(specialPayRow)}</td>
-
-          <td>${formatNumber(adjustmentRow)}</td>
-
-          <td>${formatNumber(secDepRow)}</td>
-
-          <td>${formatNumber(dpCommRow)}</td>
-
-          <td>${formatNumber(wdCommRow)}</td>
-
-          <td>${formatNumber(addCommRow)}</td>
-
-          <td>${formatNumber(runningBalance)}</td>
-
-        </tr>
-
-      `);
-
+      tbody.appendChild(tr);
     }
 
-
-    /* -----------------------------------------------------
-       RENDER TABLE
-       ----------------------------------------------------- */
-
-    tbody.innerHTML = tableRows.join("");
-
-
-    /* -----------------------------------------------------
-       TOTAL ROW
-       ----------------------------------------------------- */
-
+    // ------------------------------
+    // TOTAL ROW
+    // ------------------------------
     totalsRow.innerHTML = `
-
       <td>TOTAL</td>
-
       <td>${formatNumber(totals.depTotal)}</td>
-
       <td>${formatNumber(totals.wdTotal)}</td>
-
       <td>${formatNumber(totals.inAmt)}</td>
-
       <td>${formatNumber(totals.outAmt)}</td>
-
       <td>${formatNumber(totals.settlement)}</td>
-
       <td>${formatNumber(totals.specialPay)}</td>
-
       <td>${formatNumber(totals.adjustment)}</td>
-
       <td>${formatNumber(totals.secDep)}</td>
-
       <td>${formatNumber(totals.dpComm)}</td>
-
       <td>${formatNumber(totals.wdComm)}</td>
-
       <td>${formatNumber(totals.addComm)}</td>
-
       <td>${formatNumber(runningBalance)}</td>
-
     `;
 
-
-    /* -----------------------------------------------------
-       CSV DOWNLOAD
-       ----------------------------------------------------- */
-
+    // ------------------------------
+    // CSV Download
+    // ------------------------------
     document.getElementById("downloadCsvBtn").onclick = () => {
-
-      downloadTableAsCSV(
-        `${shopName || "daily_transactions"}.csv`
-      );
-
+      downloadTableAsCSV(`${shopName || "daily_transactions"}.csv`);
     };
 
-
-    /* -----------------------------------------------------
-       WALLET SUMMARY
-       ----------------------------------------------------- */
-
+    // ------------------------------
+    // Wallet Summary
+    // ------------------------------
     renderWalletSummary(
       walletDP,
       walletWD,
       normalizedShop
     );
 
-
-    /* -----------------------------------------------------
-       DEBUG INFORMATION
-       ----------------------------------------------------- */
-
-    console.log("SHOP DASHBOARD LOADED");
-
-    console.log("Selected Shop:", normalizedShop);
-
-    console.log("Deposit Records:", shopDeposits.length);
-
-    console.log("Withdrawal Records:", shopWithdrawals.length);
-
-    console.log("Settlement Records:", shopSettlements.length);
-
   } catch (err) {
 
-    console.error("Shop Dashboard Error:", err);
+    console.error(err);
 
     alert("⚠️ Error loading data: " + err.message);
 
-  } finally {
-
-    loadingSpinner.style.display = "none";
-
   }
 
+  loadingSpinner.style.display = "none";
 }
 
-
-/* =========================================================
-   WALLET SUMMARY CARDS
-   ========================================================= */
-
+// ------------------------------
+// Wallet Summary Cards
+// ------------------------------
 function renderWalletSummary(walletDP, walletWD, normalizedShop) {
 
   walletCards.innerHTML = "";
 
-
-  /* -----------------------------------------------------
-     FILTER SELECTED SHOP
-     ----------------------------------------------------- */
-
   const dpShop = walletDP.filter(
-    r => normalizeString(getField(r, "Shop Name")) === normalizedShop
+    r => normalizeString(r["Shop Name"]) === normalizedShop
   );
 
   const wdShop = walletWD.filter(
-    r => normalizeString(getField(r, "Shop Name")) === normalizedShop
+    r => normalizeString(r["Shop Name"]) === normalizedShop
   );
 
-
-  console.log("WALLET SUMMARY");
-
-  console.log("Selected Shop:", normalizedShop);
-
-  console.log("DP Total:", walletDP.length);
-
-  console.log("WD Total:", walletWD.length);
-
-  console.log("Matched DP:", dpShop.length);
-
-  console.log("Matched WD:", wdShop.length);
-
-
-  /* -----------------------------------------------------
-     TOTALS
-     ----------------------------------------------------- */
-
   const totals = {
-
     auto: 0,
     manual: 0,
     withdrawal: 0
-
   };
 
-  const walletDateGroups = new Map();
+  dpShop.forEach(r => {
 
+    const type = (r.Type || "").trim().toLowerCase();
 
-  function getWalletGroup(type, date) {
-
-    const key = `${type}|${date}`;
-
-    if (!walletDateGroups.has(key)) {
-
-      walletDateGroups.set(key, {});
-
+    if (type === "auto") {
+      totals.auto += parseNumber(r.Amount);
     }
 
-    return walletDateGroups.get(key);
-
-  }
-
-
-  /* -----------------------------------------------------
-     PROCESS DP RECORDS
-     ----------------------------------------------------- */
-
-  for (const r of dpShop) {
-
-    const type = normalizeString(
-      getField(r, "Type")
-    );
-
-    const date = rTrim(
-      getField(r, "Date")
-    );
-
-    const wallet =
-      rTrim(getField(r, "Wallet")) || "Unknown";
-
-    const amount = parseNumber(
-      getField(r, "Amount")
-    );
-
-
-    if (type === "AUTO") {
-
-      totals.auto += amount;
-
+    if (type === "manual") {
+      totals.manual += parseNumber(r.Amount);
     }
 
-    if (type === "MANUAL") {
+  });
 
-      totals.manual += amount;
+  wdShop.forEach(r => {
+    totals.withdrawal += parseNumber(r.Amount);
+  });
 
-    }
-
-
-    if ((type === "AUTO" || type === "MANUAL") && date) {
-
-      const group = getWalletGroup(
-        type === "AUTO" ? "Auto" : "Manual",
-        date
-      );
-
-      group[wallet] =
-        (group[wallet] || 0) + amount;
-
-    }
-
-  }
-
-
-  /* -----------------------------------------------------
-     PROCESS WD RECORDS
-     ----------------------------------------------------- */
-
-  for (const r of wdShop) {
-
-    totals.withdrawal += parseNumber(
-      getField(r, "Amount")
-    );
-
-  }
-
-
-  /* -----------------------------------------------------
-     TOP-LEVEL CARDS
-     ----------------------------------------------------- */
-
+  // ------------------------------
+  // Top-Level Cards
+  // ------------------------------
   const cardInfo = [
-
     {
       title: "Total Deposit (Auto)",
       amount: totals.auto
     },
-
     {
       title: "Total Deposit (Manual)",
       amount: totals.manual
     },
-
     {
       title: "Total Withdrawal",
       amount: totals.withdrawal
     }
-
   ];
 
-
-  const cardElements = cardInfo.map(c => {
+  cardInfo.forEach(c => {
 
     const div = document.createElement("div");
 
     div.className = "wallet-card";
 
     div.innerHTML = `
-
       <h3>${c.title}</h3>
-
       <p>${formatNumber(c.amount)}</p>
-
     `;
 
-    return div;
-
+    walletCards.appendChild(div);
   });
 
-
-  /* -----------------------------------------------------
-     DATE-WISE BREAKDOWN
-     ----------------------------------------------------- */
-
-  const dateGroups = Array.from(walletDateGroups.entries())
-
-    .map(([key, wallets]) => {
-
-      const separator = key.indexOf("|");
-
-      return {
-
-        type: key.substring(0, separator),
-
-        date: key.substring(separator + 1),
-
-        wallets
-
-      };
-
-    })
-
-    .sort((a, b) => {
-
-      const typeCompare = a.type.localeCompare(b.type);
-
-      if (typeCompare !== 0) {
-        return typeCompare;
-      }
-
-      return compareDates(a.date, b.date);
-
-    });
-
-
-  for (const group of dateGroups) {
+  // ------------------------------
+  // Date-Wise Breakdown
+  // ------------------------------
+  const createDateCard = (title, walletAmounts) => {
 
     const div = document.createElement("div");
 
     div.className = "wallet-card";
-
     div.style.background = "#fefefe";
 
-
-    const heading = document.createElement("h4");
-
-    heading.textContent =
-      `${group.type} Deposit - ${group.date}`;
-
-    div.appendChild(heading);
-
+    div.innerHTML = `<h4>${title}</h4>`;
 
     const ul = document.createElement("ul");
 
-
-    for (const wallet of Object.keys(group.wallets)) {
+    for (const w in walletAmounts) {
 
       const li = document.createElement("li");
 
       li.textContent =
-        `${wallet} : ${formatNumber(group.wallets[wallet])}`;
+        `${w} : ${formatNumber(walletAmounts[w])}`;
 
       ul.appendChild(li);
-
     }
-
 
     div.appendChild(ul);
 
-    cardElements.push(div);
+    walletCards.appendChild(div);
+  };
 
-  }
+  ["Auto", "Manual"].forEach(type => {
 
+    const datesSet = new Set(
+      dpShop
+        .filter(r => r.Type === type)
+        .map(r => r.Date)
+    );
 
-  walletCards.replaceChildren(...cardElements);
+    Array.from(datesSet)
+      .sort((a, b) => new Date(a) - new Date(b))
+      .forEach(date => {
 
-
-  /* =====================================================
-     WALLET SUMMARY EXCEL DOWNLOAD
-     ===================================================== */
-
-  const downloadButton =
-    document.getElementById("downloadWalletBtn");
-
-
-  if (!downloadButton) {
-
-    console.error("downloadWalletBtn element not found.");
-
-    return;
-
-  }
-
-
-  downloadButton.onclick = () => {
-
-    try {
-
-      if (typeof XLSX === "undefined") {
-
-        throw new Error(
-          "XLSX library is not loaded. Check your SheetJS script in HTML."
+        const wallets = dpShop.filter(
+          r => r.Type === type && r.Date === date
         );
 
-      }
+        const walletSums = {};
 
+        wallets.forEach(r => {
 
-      /* -------------------------------------------------
-         COMBINE DP AND WD
-         PRESERVE SOURCE
-         ------------------------------------------------- */
+          const wallet = (r.Wallet || "").trim();
 
-      const allData = [
-
-        ...dpShop.map(r => ({
-          ...r,
-          SOURCE: "DP"
-        })),
-
-        ...wdShop.map(r => ({
-          ...r,
-          SOURCE: "WD"
-        }))
-
-      ];
-
-
-      if (allData.length === 0) {
-
-        alert(
-          "No wallet transactions found for " + normalizedShop
-        );
-
-        return;
-
-      }
-
-
-      /* -------------------------------------------------
-         SHEET 1: WALLET DETAILS
-         ALL ORIGINAL TRANSACTION FIELDS
-         ------------------------------------------------- */
-
-      const rawData = allData.map(r => ({
-
-        SOURCE: r.SOURCE,
-
-        "Transaction Reference":
-          getField(r, "Transaction Reference"),
-
-        "Updated By":
-          getField(r, "Updated By"),
-
-        "To Wallet Number":
-          getField(r, "To Wallet Number"),
-
-        "From Wallet Number":
-          getField(r, "From Wallet Number"),
-
-        Wallet:
-          getField(r, "Wallet"),
-
-        Reference:
-          getField(r, "Reference"),
-
-        Amount:
-          parseNumber(getField(r, "Amount")),
-
-        Date:
-          getField(r, "Date"),
-
-        Type:
-          getField(r, "Type"),
-
-        "Shop Name":
-          getField(r, "Shop Name"),
-
-        Leader:
-          getField(r, "Leader")
-
-      }));
-
-
-      /* -------------------------------------------------
-         SHEET 2: DAILY SUMMARY
-         GROUP BY DATE + WALLET
-         ------------------------------------------------- */
-
-      const summary = new Map();
-
-
-      function processSummary(records, source) {
-
-        for (const r of records) {
-
-          const date = rTrim(
-            getField(r, "Date")
-          );
-
-          const wallet =
-            rTrim(getField(r, "Wallet")) || "Unknown";
-
-          const type = normalizeString(
-            getField(r, "Type")
-          );
-
-          const amount = parseNumber(
-            getField(r, "Amount")
-          );
-
-
-          if (!date) continue;
-
-
-          const key = `${date}|${wallet}`;
-
-
-          if (!summary.has(key)) {
-
-            summary.set(key, {
-
-              Date: date,
-
-              Wallet: wallet,
-
-              AUTO_AMOUNT: 0,
-
-              MANUAL_AMOUNT: 0,
-
-              WITHDRAW_AMOUNT: 0
-
-            });
-
-          }
-
-
-          const item = summary.get(key);
-
-
-          // DP SOURCE
-
-          if (source === "DP") {
-
-            if (type === "AUTO") {
-
-              item.AUTO_AMOUNT += amount;
-
-            }
-
-            else if (type === "MANUAL") {
-
-              item.MANUAL_AMOUNT += amount;
-
-            }
-
-          }
-
-
-          // WD SOURCE
-          // ALL WD ROWS ARE WITHDRAWALS
-
-          if (source === "WD") {
-
-            item.WITHDRAW_AMOUNT += amount;
-
-          }
-
-        }
-
-      }
-
-
-      processSummary(dpShop, "DP");
-
-      processSummary(wdShop, "WD");
-
-
-      /* -------------------------------------------------
-         SORT SUMMARY
-         ------------------------------------------------- */
-
-      const summaryRows = Array.from(summary.values())
-
-        .sort((a, b) => {
-
-          const dateCompare =
-            compareDates(a.Date, b.Date);
-
-          if (dateCompare !== 0) {
-            return dateCompare;
-          }
-
-          return a.Wallet.localeCompare(b.Wallet);
+          walletSums[wallet] =
+            (walletSums[wallet] || 0) + parseNumber(r.Amount);
 
         });
 
+        createDateCard(
+          `${type} Deposit - ${date}`,
+          walletSums
+        );
 
-      /* -------------------------------------------------
-         CREATE EXCEL WORKBOOK
-         ------------------------------------------------- */
+      });
 
-      const wb = XLSX.utils.book_new();
+  });
 
+  // ------------------------------
+  // Wallet Summary Download
+  // ------------------------------
+  document.getElementById("downloadWalletBtn").onclick = () => {
 
-      // WALLET DETAILS
+    const allData = [...dpShop, ...wdShop];
 
-      const ws1 = XLSX.utils.json_to_sheet(rawData);
+    // Sheet 1: Wallet Details
+    const rawData = allData.map(r => ({
+      Wallet: r.Wallet || "",
+      Reference: r.Reference || "",
+      Amount: parseNumber(r.Amount),
+      Date: r.Date || "",
+      Type: r.Type || "",
+      ShopName: r["Shop Name"] || ""
+    }));
 
-      XLSX.utils.book_append_sheet(
-        wb,
-        ws1,
-        "Wallet Details"
-      );
+    // Sheet 2: Daily Summary
+    const summary = {};
 
+    allData.forEach(r => {
 
-      // DAILY SUMMARY
+      const date = (r.Date || "").trim();
+      const wallet = (r.Wallet || "").trim();
+      const type = (r.Type || "").toUpperCase().trim();
+      const amount = parseNumber(r.Amount);
 
-      const ws2 = XLSX.utils.json_to_sheet(summaryRows);
+      const key = `${date}|${wallet}`;
 
-      XLSX.utils.book_append_sheet(
-        wb,
-        ws2,
-        "Daily Summary"
-      );
+      if (!summary[key]) {
 
+        summary[key] = {
+          Date: date,
+          Wallet: wallet,
+          AUTO_AMOUNT: 0,
+          MANUAL_AMOUNT: 0,
+          WITHDRAW_AMOUNT: 0
+        };
 
-      /* -------------------------------------------------
-         DOWNLOAD EXCEL
-         ------------------------------------------------- */
+      }
 
-      const safeFileName = shopName.replace(
-        /[\\/:*?"<>|]/g,
-        "_"
-      );
+      if (type === "AUTO") {
+        summary[key].AUTO_AMOUNT += amount;
+      }
+      else if (type === "MANUAL") {
+        summary[key].MANUAL_AMOUNT += amount;
+      }
+      else if (
+        type === "WITHDRAWAL" ||
+        type === "WITHDRAW"
+      ) {
+        summary[key].WITHDRAW_AMOUNT += amount;
+      }
 
-      XLSX.writeFile(
-        wb,
-        `${safeFileName}_wallet_summary.xlsx`
-      );
+    });
 
+    const summaryRows = Object.values(summary)
+      .sort((a, b) => {
 
-      console.log("WALLET DOWNLOAD SUCCESS");
+        const dateCompare =
+          new Date(a.Date) - new Date(b.Date);
 
-      console.log("Wallet Detail Rows:", rawData.length);
+        if (dateCompare !== 0) {
+          return dateCompare;
+        }
 
-      console.log("Daily Summary Rows:", summaryRows.length);
+        return a.Wallet.localeCompare(b.Wallet);
 
-      console.log("DP Rows:", dpShop.length);
+      });
 
-      console.log("WD Rows:", wdShop.length);
+    // Create Workbook
+    const wb = XLSX.utils.book_new();
 
+    const ws1 = XLSX.utils.json_to_sheet(rawData);
 
-    } catch (err) {
+    XLSX.utils.book_append_sheet(
+      wb,
+      ws1,
+      "Wallet Details"
+    );
 
-      console.error("Wallet Download Error:", err);
+    const ws2 = XLSX.utils.json_to_sheet(summaryRows);
 
-      alert(
-        "⚠️ Wallet download failed: " + err.message
-      );
+    XLSX.utils.book_append_sheet(
+      wb,
+      ws2,
+      "Daily Summary"
+    );
 
-    }
+    XLSX.writeFile(
+      wb,
+      `${shopName}_wallet_summary.xlsx`
+    );
 
   };
 
 }
 
-
-/* =========================================================
-   CSV DOWNLOAD FUNCTION
-   ========================================================= */
-
-function downloadTableAsCSV(
-  filename = "daily_transactions.csv"
-) {
+// ------------------------------
+// CSV Download Function
+// ------------------------------
+function downloadTableAsCSV(filename = "daily_transactions.csv") {
 
   const rows = document.querySelectorAll(
     "#transactionTable tbody tr, #transactionTable tfoot tr"
   );
 
   const csv = [];
-
 
   const shopNameText =
     document.getElementById("infoShopName").textContent;
@@ -1382,36 +628,23 @@ function downloadTableAsCSV(
   const teamLeaderText =
     document.getElementById("infoTeamLeader").textContent;
 
-
   csv.push(shopNameText);
-
   csv.push(`Shop Name: ${shopNameText}`);
-
   csv.push(`Security Deposit: ${secDepositText}`);
-
   csv.push(`Bring Forward Balance: ${bfBalanceText}`);
-
   csv.push(`Team Leader: ${teamLeaderText}`);
-
 
   const headerCols = document.querySelectorAll(
     "#transactionTable thead th"
   );
 
-
   const headerRow = Array.from(headerCols)
-
     .map(th =>
-
       `"${th.textContent.replace(/"/g, '""')}"`
-
     )
-
     .join(",");
 
-
   csv.push(headerRow);
-
 
   rows.forEach(row => {
 
@@ -1419,44 +652,31 @@ function downloadTableAsCSV(
 
     const rowData = [];
 
-
     cols.forEach(col => {
 
       rowData.push(
-
         `"${col.textContent.replace(/"/g, '""')}"`
-
       );
 
     });
-
 
     csv.push(rowData.join(","));
 
   });
 
-
-  const csvString = csv.join("\r\n");
-
+  const csvString = csv.join("\n");
 
   const blob = new Blob(
-
-    ["\uFEFF" + csvString],
-
-    { type: "text/csv;charset=utf-8;" }
-
+    [csvString],
+    { type: "text/csv" }
   );
-
 
   const url = URL.createObjectURL(blob);
 
   const a = document.createElement("a");
 
-
   a.href = url;
-
   a.download = filename;
-
 
   document.body.appendChild(a);
 
@@ -1464,16 +684,11 @@ function downloadTableAsCSV(
 
   document.body.removeChild(a);
 
-
-  setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 1000);
+  URL.revokeObjectURL(url);
 
 }
 
-
-/* =========================================================
-   INITIALIZE
-   ========================================================= */
-
+// ------------------------------
+// Initialize
+// ------------------------------
 loadData();
